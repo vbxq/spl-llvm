@@ -137,3 +137,8 @@ Ophelia:
 ```
 
 Output: `Hello World!`
+
+<p align="center">
+  <img src="ascii_banner.jpg" alt="ASCII Banner" />
+  <!-- image source : https://www.instructables.com Simple-Addition-Program-in-Shakespeare-Programming/ -->
+</p>
