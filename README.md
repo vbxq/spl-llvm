@@ -35,7 +35,7 @@ This produces `examples/hello_world.ll` (LLVM IR) and `examples/hello_world.exe`
 
 ### Run it
 
-```bash
+```
 ./examples/hello_world.exe
 Hello World!
 ```
