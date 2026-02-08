@@ -1,0 +1,3 @@
+*.aelys linguist-detectable=false
+*.ll linguist-generated=false
+*.ll linguist-vendored=false

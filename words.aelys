@@ -1,0 +1,74 @@
+needs std.string as str
+
+pub fn is_character(name) {
+    let list = ",romeo,juliet,hamlet,othello,macbeth,horatio,ophelia,prospero,ariel,miranda,titania,oberon,puck,lysander,desdemona,cordelia,lear,gloucester,edgar,edmund,goneril,regan,viola,olivia,malvolio,sebastian,antonio,portia,shylock,bassanio,benedick,beatrice,claudio,hero,petruchio,katharina,bianca,bottom,falstaff,richard,henry,caliban,ferdinand,cleopatra,tybalt,mercutio,benvolio,friar,paris,rosencrantz,guildenstern,laertes,polonius,gertrude,claudius,fortinbras,donalbain,banquo,macduff,duncan,malcolm,ross,lennox,angus,fleance,siward,lady macbeth,lady capulet,lady montague,capulet,montague,nurse,apothecary,page,sampson,gregory,abraham,balthasar,peter,philip,king john,king lear,duke,princess,prince,queen,king,brabantio,dogberry,imogen,adriana,aegeon,aemilia,agrippa,ajax,alice,andromache,angelo,antiochus,apemantus,audrey,autolycus,celia,cerimon,cesario,christopher sly,cicero,cinna,cloten,corin,cornelius,costard,cranmer,cymbeline,demetrius,diomedes,don john,don pedro,dorcas,emilia,escalus,fenton,feste,florizel,friar laurence,helena,hermia,hermione,hippolyta,hortensio,iachimo,iago,jessica,katherina,kent,leonato,leontes,lucentio,luciana,lucio,lucius,lysander,maria,mariana,marina,menenius,moth,mopsa,nerissa,nestor,nick bottom,oberon,octavia,olivia,orlando,orsino,pandarus,paulina,perdita,pericles,pisanio,polixenes,pompey,proteus,rosaline,rosalind,sebastian,silvia,stephano,thersites,thurio,timon,touchstone,tranio,trinculo,troilus,valentine,vincentio,"
+    return str.contains(list, "," + name + ",")
+}
+
+pub fn is_positive_noun(word) {
+    let list = ",heaven,king,lord,angel,flower,happiness,joy,plum,hero,rose,kingdom,pony,summer,day,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_negative_noun(word) {
+    let list = ",hell,bastard,pig,devil,death,famine,war,plague,curse,coward,blister,codpiece,toad,leech,starvation,microsoft,hog,flirt-gill,beggar,hound,goat,wolf,draught,lie,hate,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_neutral_noun(word) {
+    let list = ",animal,aunt,brother,cat,chihuahua,cousin,cow,daughter,door,face,father,fellow,granddaughter,grandfather,grandmother,grandson,hair,hamster,horse,lamp,lantern,mistletoe,moon,morning,mother,nephew,niece,nose,purse,road,roman,sister,sky,son,squirrel,thing,town,tree,uncle,wind,window,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_positive_adj(word) {
+    let list = ",amazing,beautiful,blossoming,bold,brave,charming,clearest,cunning,cute,delicious,embroidered,fair,fine,gentle,golden,good,handsome,happy,healthy,honest,lovely,loving,mighty,noble,peaceful,pretty,prompt,proud,reddest,rich,smooth,sunny,sweet,sweetest,trustworthy,warm,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_negative_adj(word) {
+    let list = ",bad,cowardly,cursed,damned,dirty,disgusting,distasteful,dusty,evil,fat,fat-kidneyed,fatherless,foul,hairy,half-witted,horrible,horrid,infected,lying,miserable,misused,oozing,rotten,smelly,snotty,sorry,stinking,stuffed,stupid,vile,villainous,worried,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_neutral_adj(word) {
+    let list = ",big,black,blue,bluest,bottomless,furry,green,hard,huge,large,little,normal,old,purple,red,rural,small,tiny,white,yellow,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_first_person(word) {
+    let list = ",i,me,myself,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_second_person(word) {
+    let list = ",thou,thee,you,thyself,yourself,thy,your,thine,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_noun(word) {
+    return is_positive_noun(word) or is_negative_noun(word) or is_neutral_noun(word)
+}
+
+pub fn is_adjective(word) {
+    return is_positive_adj(word) or is_negative_adj(word) or is_neutral_adj(word)
+}
+
+pub fn noun_value(word) {
+    if is_negative_noun(word) {
+        return -1
+    }
+    return 1
+}
+
+pub fn is_nothing(word) {
+    return word == "nothing" or word == "zero"
+}
+
+pub fn is_article(word) {
+    let list = ",a,an,the,my,thy,your,his,her,"
+    return str.contains(list, "," + word + ",")
+}
+
+pub fn is_possessive(word) {
+    return word == "my" or word == "thy" or word == "your" or word == "his" or word == "her"
+}
