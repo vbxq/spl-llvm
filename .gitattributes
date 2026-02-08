@@ -1,3 +1,2 @@
 *.aelys linguist-detectable=false
-*.ll linguist-generated=false
-*.ll linguist-vendored=false
+*.ll linguist-generated=false linguist-vendored=false linguist-documentation=false
