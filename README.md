@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">SPL-LLVM</h1>
-<p align="center">A Shakespeare Programming Language compiler targeting LLVM IR, written in <a href="https://github.com/vbxq/aelys_lang">Aelys</a>.</p>
+<p align="center">A Shakespeare Programming Language compiler targeting LLVM IR, written in <a href="https://github.com/vbxq/elyra">Elyra</a>.</p>
 
 ---
 
@@ -11,24 +11,24 @@
 
 **SPL-LLVM** compiles programs written in the [Shakespeare Programming Language](https://en.wikipedia.org/wiki/Shakespeare_Programming_Language) into LLVM IR, then uses `clang` to produce native executables.
 
-The entire compiler is written in **[Aelys](https://github.com/vbxq/aelys_lang)**, my own programming language.
+The entire compiler is written in **[Elyra](https://github.com/vbxq/elyra)**, my own programming language.
 
 Yes, this is a compiler for an esoteric language, written in a homemade language, targeting LLVM, lmao.
 
-> **Note:** GitHub doesn't recognize Aelys as a language yet, so the repo's language statistics won't show it. The entire codebase is `.aelys` files.
+> **Note:** GitHub doesn't recognize Elyra as a language yet, so the repo's language statistics won't show it. The entire codebase is `.elyra` files.
 
 
 ## Quick start
 
 ### Prerequisites
 
-- [Aelys](https://github.com/vbxq/aelys_lang) (the compiler's implementation language)
+- [Elyra](https://github.com/vbxq/elyra) (the compiler's implementation language)
 - [Clang](https://clang.llvm.org/) (for LLVM IR to native compilation)
 
 ### Compile an SPL program
 
 ```bash
-aelys-cli main.aelys --allow-caps=fs,exec -- examples/hello_world.spl
+elyra main.elyra examples/hello_world.spl
 ```
 
 This produces `examples/hello_world.ll` (LLVM IR) and `examples/hello_world.exe` (native binary).

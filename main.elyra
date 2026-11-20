@@ -1,0 +1,68 @@
+use std::fs
+use std::sys
+use std::time
+use lexer
+use codegen
+
+fn fail(message: string) -> unit {
+    println("error: {message}")
+    sys::exit(1)
+}
+
+fn destination(path: string) -> Result<string, string> {
+    if fs::exists(path) { return fs::absolute(path) }
+    let mut parent = fs::dirname(path)
+    if parent == "" { parent = "." }
+    let base = fs::absolute(parent)?
+    fs::join(base, fs::basename(path))
+}
+
+fn compile(source_path: string, output: string, clang: string, emit_only: bool) -> Result<(), string> {
+    if source_path.contains("\n") || source_path.contains("\r") || output.contains("\n") || output.contains("\r") || clang.contains("\n") || clang.contains("\r") {
+        return Err("paths cannot contain line breaks")
+    }
+    let base = if source_path.ends_with(".spl") { source_path.substr(0, source_path.len() - 4) } else { source_path }
+    let ll_path = "{base}.ll"
+    let exe_path = if output == "" { "{base}.exe" } else { output }
+    let input = fs::absolute(source_path)?
+    if destination(ll_path)? == input || destination(exe_path)? == input || destination(exe_path)? == destination(ll_path)? {
+        return Err("output must differ from the source and LLVM IR file")
+    }
+    let source = fs::read_text(source_path)?
+    let timer = time::timer()
+    let tokens = lexer::tokenize(source)
+    let ir = codegen::generate(tokens)
+    fs::write_text(ll_path, ir)?
+    println("Wrote {ll_path}")
+    if emit_only { return Ok(()) }
+    let link = if sys::platform() == "windows" { "-llegacy_stdio_definitions" } else { "-lm" }
+    let args = "{ll_path}\n-o\n{exe_path}\n{link}"
+    let status = sys::exec_args(clang, args)?
+    if status != 0 { return Err("Clang failed (exit {status}); LLVM IR remains in {ll_path}") }
+    println("Compiled {source_path} -> {exe_path} ({time::elapsed_ms(timer)} ms)")
+    Ok(())
+}
+
+let mut source = ""
+let mut output = ""
+let mut clang = "clang"
+let mut emit_only = false
+let mut index = 0
+while index < sys::arg_count() {
+    let arg = sys::arg(index).unwrap()
+    if arg == "--usage" {
+        println("Usage: elyra main.elyra source.spl [--out executable] [--emit-only] [--clang path]")
+        sys::exit(0)
+    } else if arg == "--emit-only" { emit_only = true }
+    else if arg == "--clang" || arg == "--out" {
+        index += 1
+        let value = match sys::arg(index) { Some(value) => value, None => { fail("missing value after {arg}"); "" } }
+        if arg == "--clang" { clang = value } else { output = value }
+    } else {
+        if arg.starts_with("-") || source != "" { fail("unknown argument: {arg}") }
+        source = arg
+    }
+    index += 1
+}
+if source == "" { fail("expected a source file; use --usage") }
+match compile(source, output, clang, emit_only) { Ok(_) => (), Err(message) => fail(message) }

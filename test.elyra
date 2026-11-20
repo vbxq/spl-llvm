@@ -1,0 +1,44 @@
+use std::fs
+use std::sys
+use lexer
+use codegen
+use parser
+
+fn check(ok: bool, message: string) { if !ok { panic(message) } }
+
+let root = sys::script_dir().unwrap_or(".")
+let output = sys::arg(0).unwrap_or("/tmp/spl-migration-tests")
+let _ = fs::mkdir_all(output).unwrap()
+let names: Vec<string> = vec!["hello_world", "catch", "echo", "reverse", "primes", "Fibonacci"]
+let inputs: Vec<string> = vec!["", "", "A42B", "Hello!", "20", ""]
+let mut fibonacci = "0 "
+let mut a = 0
+let mut b = 1
+for j in 0..33 {
+    fibonacci += "{b} "
+    let next = a + b
+    a = b
+    b = next
+}
+let expected: Vec<string> = vec!["Hello World!\n", "CATCH", "A42B", "!olleH", ">2\n3\n5\n7\n11\n13\n17\n19\n", fibonacci]
+for j in 0..names.len() {
+    let name = names[j]
+    let source = fs::read_text("{root}/examples/{name}.spl").unwrap()
+    let ir = codegen::generate(lexer::tokenize(source))
+    let again = codegen::generate(lexer::tokenize(source))
+    check(ir == again, "compiler state leaked: {name}")
+    let file = "{output}/{name}"
+    fs::write_text("{file}.ll", ir).unwrap()
+    let status = sys::exec_args("clang", "{file}.ll\n-o\n{file}.exe\n-lm").unwrap()
+    check(status == 0, "Clang rejected {name}")
+    let actual = sys::exec_args_output("timeout", "5\nsh\n-c\nprintf '%s' \"$1\" | \"$2\"\nspl-test\n{inputs[j]}\n{file}.exe").unwrap()
+    check(actual == expected[j], "native output mismatch: {name}: {actual}")
+    println("PASS: {name} LLVM verification and exact native output")
+}
+check(lexer::roman_to_int("mcmxciv") == 1994, "Roman numerals")
+let tokens = lexer::tokenize("Test.\nRomeo, a speaker.\nJuliet, a listener.\nAct I: Test.\nScene I: Test.\n[Enter Romeo and Juliet]\nRomeo: You are nothing!\n[Exeunt]")
+check(parser::tok_type(tokens, tokens.len()) == "eof", "EOF lookup")
+let words: Vec<string> = vec!["a", "beautiful", "fair", "rose"]
+let mut position = vec![0]
+check(parser::eval_noun_phrase(words, position) == 4 && position[0] == 4, "noun phrase")
+println("PASS: lexer/parser utilities and repeated compilation")

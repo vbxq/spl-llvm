@@ -1,37 +1,27 @@
-// codegen module
-// this just parses tokens and generates llvm ir in one pass
+use std::string::{len, substr, trim, find, contains, to_upper, replace}
+use words
+use parser
 
-needs std.string
-needs std.convert
-needs words
-needs parser
+let mut ssa = 0
+let mut lbl = 0
+let mut on_stage: Vec<string> = vec![]
+let mut cur_speaker = ""
+let mut cur_act = 1
+let mut char_names: Vec<string> = vec![]
 
-// mutable state, stored in vecs for mutability
-let ssa = Vec[0]
-let lbl = Vec[0]
-let on_stage = Vec["_"]
-let cur_speaker = Vec[""]
-let cur_act = Vec[1]
-let char_names = Vec["_"]
-
-fn init_stage() {
-    on_stage.pop()
-}
-
-fn next_reg() {
-    let r = "%t" + to_string(ssa[0])
-    ssa[0] = ssa[0] + 1
+fn next_reg() -> string {
+    let r = "%t" + to_string(ssa)
+    ssa = ssa + 1
     return r
 }
 
-fn next_label(prefix) {
-    let l = prefix + "_" + to_string(lbl[0])
-    lbl[0] = lbl[0] + 1
+fn next_label(prefix: string) -> string {
+    let l = prefix + "_" + to_string(lbl)
+    lbl = lbl + 1
     return l
 }
 
-// capitalize each word and join with underscores for valid llvm identifiers
-fn capitalize(name) {
+fn capitalize(name: string) -> string {
     if len(name) == 0 { return name }
 
     let mut result = ""
@@ -56,8 +46,8 @@ fn capitalize(name) {
     return result
 }
 
-fn get_addressee() {
-    let speaker = cur_speaker[0]
+fn get_addressee() -> string {
+    let speaker = cur_speaker
     let mut i = 0
     while i < on_stage.len() {
         if on_stage[i] != speaker {
@@ -71,7 +61,7 @@ fn get_addressee() {
     return "unknown"
 }
 
-fn stage_enter(name) {
+fn stage_enter(name: string) -> unit {
     let mut found = false
     let mut i = 0
     while i < on_stage.len() {
@@ -81,14 +71,13 @@ fn stage_enter(name) {
         }
         i = i + 1
     }
-    if not found {
+    if ! found {
         on_stage.push(name)
     }
 }
 
-fn stage_exit(name) {
-    let keep = Vec["_"]
-    keep.pop()
+fn stage_exit(name: string) -> unit {
+    let mut keep: Vec<string> = vec![]
     let mut i = 0
     while i < on_stage.len() {
         if on_stage[i] != name {
@@ -96,7 +85,7 @@ fn stage_exit(name) {
         }
         i = i + 1
     }
-    while on_stage.len() > 0 { on_stage.pop() }
+    on_stage.clear()
     let mut j = 0
     while j < keep.len() {
         on_stage.push(keep[j])
@@ -104,11 +93,11 @@ fn stage_exit(name) {
     }
 }
 
-fn stage_clear() {
-    while on_stage.len() > 0 { on_stage.pop() }
+fn stage_clear() -> unit {
+    on_stage.clear()
 }
 
-fn gen_char_globals(name) {
+fn gen_char_globals(name: string) -> string {
     let cap = capitalize(name)
     let mut ir = "@" + cap + " = global i64 0\n"
     ir = ir + "@" + cap + "_stack = global [256 x i64] zeroinitializer\n"
@@ -116,82 +105,63 @@ fn gen_char_globals(name) {
     return ir
 }
 
-// !!
-// this is the messy part, this generates llvm ir for a v alue expression from words
-// returns [ir_code, result_register] as an array, wds is a vec of word strings, and wi is vec[int] for positions
-fn gen_value(wds, wi) {
+fn gen_value(wds: Vec<string>, mut wi: Vec<int>) -> Vec<string> {
     if wi[0] >= wds.len() {
         let r = next_reg()
-        return ["  " + r + " = add i64 0, 0\n", r]
+        return vec!["  " + r + " = add i64 0, 0\n", r]
     }
-
-    // skip "as [adj] as" pattern (for exampel "thou art as fair as [value]")
-    if wi[0] + 2 < wds.len() and wds[wi[0]] == "as" {
+    if wi[0] + 2 < wds.len() && wds[wi[0]] == "as" {
         wi[0] = wi[0] + 1
-        // skip adjectives
-        while wi[0] < wds.len() and words.is_adjective(wds[wi[0]]) {
+        while wi[0] < wds.len() && words::is_adjective(wds[wi[0]]) {
             wi[0] = wi[0] + 1
         }
-        // skip second "as"
-        if wi[0] < wds.len() and wds[wi[0]] == "as" {
+        if wi[0] < wds.len() && wds[wi[0]] == "as" {
             wi[0] = wi[0] + 1
         }
         return gen_value(wds, wi)
     }
 
     let w = wds[wi[0]]
-
-    // nothing / zero
-    if words.is_nothing(w) {
+    if words::is_nothing(w) {
         wi[0] = wi[0] + 1
         let r = next_reg()
-        return ["  " + r + " = add i64 0, 0\n", r]
+        return vec!["  " + r + " = add i64 0, 0\n", r]
     }
-
-    // first person (speaker)
-    if words.is_first_person(w) {
+    if words::is_first_person(w) {
         wi[0] = wi[0] + 1
-        let spk = capitalize(cur_speaker[0])
+        let spk = capitalize(cur_speaker)
         let r = next_reg()
-        return ["  " + r + " = load i64, i64* @" + spk + "\n", r]
+        return vec!["  " + r + " = load i64, i64* @" + spk + "\n", r]
     }
-
-    // Second person (addresse), but check if it's a possessive followed by a noun (like thy cat)
-    if words.is_second_person(w) {
-        let is_possessive = (w == "thy" or w == "your" or w == "thine")
+    if words::is_second_person(w) {
+        let is_possessive = (w == "thy" || w == "your" || w == "thine")
         let mut followed_by_noun = false
 
-        if is_possessive and wi[0] + 1 < wds.len() {
-            // if the next word is a noun
+        if is_possessive && wi[0] + 1 < wds.len() {
             let mut check_i = wi[0] + 1
-            while check_i < wds.len() and words.is_adjective(wds[check_i]) {
+            while check_i < wds.len() && words::is_adjective(wds[check_i]) {
                 check_i = check_i + 1
             }
-            if check_i < wds.len() and words.is_noun(wds[check_i]) {
+            if check_i < wds.len() && words::is_noun(wds[check_i]) {
                 followed_by_noun = true
             }
         }
 
-        if not followed_by_noun {
-            // it's a pronoun, so we load addressee
+        if ! followed_by_noun {
             wi[0] = wi[0] + 1
             let addr = capitalize(get_addressee())
             let r = next_reg()
-            return ["  " + r + " = load i64, i64* @" + addr + "\n", r]
+            return vec!["  " + r + " = load i64, i64* @" + addr + "\n", r]
         }
-        // else: it's possessive article
     }
-
-    // character name reference (single word or multi-word)
     let mut ci = 0
     while ci < char_names.len() {
         let cname = char_names[ci]
-        // if current position matches this character name
-        let cname_words = parser.split_to_vec(cname, " ")
+        let cname_words = parser::split_to_vec(cname, " ")
         let mut match_found = true
         let mut cw = 0
         while cw < cname_words.len() {
-            if wi[0] + cw >= wds.len() or wds[wi[0] + cw] != cname_words[cw] {
+            if wi[0] + cw >= wds.len() || wds[wi[0] + cw] != cname_words[cw] {
                 match_found = false
                 break
             }
@@ -201,150 +171,135 @@ fn gen_value(wds, wi) {
             wi[0] = wi[0] + cname_words.len()
             let char_cap = capitalize(cname)
             let r = next_reg()
-            return ["  " + r + " = load i64, i64* @" + char_cap + "\n", r]
+            return vec!["  " + r + " = load i64, i64* @" + char_cap + "\n", r]
         }
         ci = ci + 1
     }
 
-    if parser.words_match3(wds, wi[0], "the", "sum", "of") {
+    if parser::words_match3(wds, wi[0], "the", "sum", "of") {
         wi[0] = wi[0] + 3
         let v1 = gen_value(wds, wi)
-        if wi[0] < wds.len() and wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
+        if wi[0] < wds.len() && wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
         let v2 = gen_value(wds, wi)
         let r = next_reg()
-        return [v1[0] + v2[0] + "  " + r + " = add i64 " + v1[1] + ", " + v2[1] + "\n", r]
+        return vec![v1[0] + v2[0] + "  " + r + " = add i64 " + v1[1] + ", " + v2[1] + "\n", r]
     }
 
-    if parser.words_match3(wds, wi[0], "the", "difference", "between") {
+    if parser::words_match3(wds, wi[0], "the", "difference", "between") {
         wi[0] = wi[0] + 3
         let v1 = gen_value(wds, wi)
-        if wi[0] < wds.len() and wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
+        if wi[0] < wds.len() && wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
         let v2 = gen_value(wds, wi)
         let r = next_reg()
-        return [v1[0] + v2[0] + "  " + r + " = sub i64 " + v1[1] + ", " + v2[1] + "\n", r]
+        return vec![v1[0] + v2[0] + "  " + r + " = sub i64 " + v1[1] + ", " + v2[1] + "\n", r]
     }
 
-    if parser.words_match3(wds, wi[0], "the", "product", "of") {
+    if parser::words_match3(wds, wi[0], "the", "product", "of") {
         wi[0] = wi[0] + 3
         let v1 = gen_value(wds, wi)
-        if wi[0] < wds.len() and wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
+        if wi[0] < wds.len() && wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
         let v2 = gen_value(wds, wi)
         let r = next_reg()
-        return [v1[0] + v2[0] + "  " + r + " = mul i64 " + v1[1] + ", " + v2[1] + "\n", r]
+        return vec![v1[0] + v2[0] + "  " + r + " = mul i64 " + v1[1] + ", " + v2[1] + "\n", r]
     }
 
-    if parser.words_match3(wds, wi[0], "the", "quotient", "between") {
+    if parser::words_match3(wds, wi[0], "the", "quotient", "between") {
         wi[0] = wi[0] + 3
         let v1 = gen_value(wds, wi)
-        if wi[0] < wds.len() and wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
+        if wi[0] < wds.len() && wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
         let v2 = gen_value(wds, wi)
         let r = next_reg()
-        return [v1[0] + v2[0] + "  " + r + " = sdiv i64 " + v1[1] + ", " + v2[1] + "\n", r]
+        return vec![v1[0] + v2[0] + "  " + r + " = sdiv i64 " + v1[1] + ", " + v2[1] + "\n", r]
     }
 
-    if parser.words_match4(wds, wi[0], "the", "remainder", "of", "the") {
+    if parser::words_match4(wds, wi[0], "the", "remainder", "of", "the") {
         wi[0] = wi[0] + 4
-        if wi[0] < wds.len() and wds[wi[0]] == "quotient" { wi[0] = wi[0] + 1 }
-        if wi[0] < wds.len() and wds[wi[0]] == "between" { wi[0] = wi[0] + 1 }
+        if wi[0] < wds.len() && wds[wi[0]] == "quotient" { wi[0] = wi[0] + 1 }
+        if wi[0] < wds.len() && wds[wi[0]] == "between" { wi[0] = wi[0] + 1 }
         let v1 = gen_value(wds, wi)
-        if wi[0] < wds.len() and wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
+        if wi[0] < wds.len() && wds[wi[0]] == "and" { wi[0] = wi[0] + 1 }
         let v2 = gen_value(wds, wi)
         let r = next_reg()
-        return [v1[0] + v2[0] + "  " + r + " = srem i64 " + v1[1] + ", " + v2[1] + "\n", r]
+        return vec![v1[0] + v2[0] + "  " + r + " = srem i64 " + v1[1] + ", " + v2[1] + "\n", r]
     }
 
     if w == "twice" {
         wi[0] = wi[0] + 1
         let v = gen_value(wds, wi)
         let r = next_reg()
-        return [v[0] + "  " + r + " = mul i64 " + v[1] + ", 2\n", r]
+        return vec![v[0] + "  " + r + " = mul i64 " + v[1] + ", 2\n", r]
     }
 
-    if parser.words_match3(wds, wi[0], "the", "square", "of") {
+    if parser::words_match3(wds, wi[0], "the", "square", "of") {
         wi[0] = wi[0] + 3
         let v = gen_value(wds, wi)
         let r = next_reg()
-        return [v[0] + "  " + r + " = mul i64 " + v[1] + ", " + v[1] + "\n", r]
+        return vec![v[0] + "  " + r + " = mul i64 " + v[1] + ", " + v[1] + "\n", r]
     }
 
-    if parser.words_match3(wds, wi[0], "the", "cube", "of") {
+    if parser::words_match3(wds, wi[0], "the", "cube", "of") {
         wi[0] = wi[0] + 3
         let v = gen_value(wds, wi)
         let r1 = next_reg()
         let r2 = next_reg()
         let mut ir = v[0] + "  " + r1 + " = mul i64 " + v[1] + ", " + v[1] + "\n"
         ir = ir + "  " + r2 + " = mul i64 " + r1 + ", " + v[1] + "\n"
-        return [ir, r2]
+        return vec![ir, r2]
     }
 
-    if parser.words_match4(wds, wi[0], "the", "square", "root", "of") {
+    if parser::words_match4(wds, wi[0], "the", "square", "root", "of") {
         wi[0] = wi[0] + 4
         let v = gen_value(wds, wi)
         let r = next_reg()
-        return [v[0] + "  " + r + " = call i64 @spl_sqrt(i64 " + v[1] + ")\n", r]
+        return vec![v[0] + "  " + r + " = call i64 @spl_sqrt(i64 " + v[1] + ")\n", r]
     }
 
-    if parser.words_match3(wds, wi[0], "the", "factorial", "of") {
+    if parser::words_match3(wds, wi[0], "the", "factorial", "of") {
         wi[0] = wi[0] + 3
         let v = gen_value(wds, wi)
         let r = next_reg()
-        return [v[0] + "  " + r + " = call i64 @spl_factorial(i64 " + v[1] + ")\n", r]
+        return vec![v[0] + "  " + r + " = call i64 @spl_factorial(i64 " + v[1] + ")\n", r]
     }
-
-    // noun phrase (article/adjective/noun)
-    if words.is_article(w) or words.is_adjective(w) or words.is_noun(w) {
-        let val = parser.eval_noun_phrase(wds, wi)
+    if words::is_article(w) || words::is_adjective(w) || words::is_noun(w) {
+        let val = parser::eval_noun_phrase(wds, wi)
         let r = next_reg()
-        return ["  " + r + " = add i64 0, " + to_string(val) + "\n", r]
+        return vec!["  " + r + " = add i64 0, " + to_string(val) + "\n", r]
     }
-
-    // skip unknown word & try again
     wi[0] = wi[0] + 1
     if wi[0] < wds.len() {
         return gen_value(wds, wi)
     }
     let r = next_reg()
-    return ["  " + r + " = add i64 0, 0\n", r]
+    return vec!["  " + r + " = add i64 0, 0\n", r]
 }
 
-
-// generate llvm ir for a sentence
-fn gen_sentence(wds) {
+fn gen_sentence(wds: Vec<string>) -> string {
     if wds.len() == 0 {
         return ""
     }
 
     let addr = capitalize(get_addressee())
-
-    // "you/thou <adj>* <noun>!" -> simple assignment without verb
     if wds.len() >= 2 {
-        if (parser.words_match(wds, 0, "you") or parser.words_match(wds, 0, "thou")) {
-            // check it's not "you are/thou art/thou be" (handled below)
-            if not (parser.words_match(wds, 1, "art") or parser.words_match(wds, 1, "are") or parser.words_match(wds, 1, "be")) {
-                // parse value starting AFTER "you/thou" (word 1) to avoid pronoun handling
-                let wi = Vec[1]
+        if (parser::words_match(wds, 0, "you") || parser::words_match(wds, 0, "thou")) {
+            if ! (parser::words_match(wds, 1, "art") || parser::words_match(wds, 1, "are") || parser::words_match(wds, 1, "be")) {
+                let mut wi = vec![1]
                 let old_i = wi[0]
                 let val = gen_value(wds, wi)
-                // if we consumed at least one word and found a value, it's an assignment
                 if wi[0] > old_i {
                     return val[0] + "  store i64 " + val[1] + ", i64* @" + addr + "\n"
                 }
             }
         }
     }
-
-    // "thou art" "you are" thou be" -> assignment
     if wds.len() >= 2 {
-        if parser.words_match2(wds, 0, "thou", "art") or parser.words_match2(wds, 0, "you", "are") or parser.words_match2(wds, 0, "thou", "be") {
-            let wi = Vec[2]
+        if parser::words_match2(wds, 0, "thou", "art") || parser::words_match2(wds, 0, "you", "are") || parser::words_match2(wds, 0, "thou", "be") {
+            let mut wi = vec![2]
             let val = gen_value(wds, wi)
             return val[0] + "  store i64 " + val[1] + ", i64* @" + addr + "\n"
         }
     }
-
-    // "speak your/thy mind" , output char
     if wds.len() >= 3 {
-        if parser.words_match(wds, 0, "speak") and (parser.words_match(wds, 1, "your") or parser.words_match(wds, 1, "thy")) and parser.words_match(wds, 2, "mind") {
+        if parser::words_match(wds, 0, "speak") && (parser::words_match(wds, 1, "your") || parser::words_match(wds, 1, "thy")) && parser::words_match(wds, 2, "mind") {
             let r1 = next_reg()
             let r2 = next_reg()
             let r3 = next_reg()
@@ -354,10 +309,8 @@ fn gen_sentence(wds) {
             return ir
         }
     }
-
-    // "open your/thy heart", output num
     if wds.len() >= 3 {
-        if parser.words_match(wds, 0, "open") and (parser.words_match(wds, 1, "your") or parser.words_match(wds, 1, "thy")) and parser.words_match(wds, 2, "heart") {
+        if parser::words_match(wds, 0, "open") && (parser::words_match(wds, 1, "your") || parser::words_match(wds, 1, "thy")) && parser::words_match(wds, 2, "heart") {
             let r1 = next_reg()
             let r2 = next_reg()
             let mut ir = "  " + r1 + " = load i64, i64* @" + addr + "\n"
@@ -366,10 +319,8 @@ fn gen_sentence(wds) {
 
         }
     }
-
-    // "open your/thy mind" -> input char
     if wds.len() >= 3 {
-        if parser.words_match(wds, 0, "open") and (parser.words_match(wds, 1, "your") or parser.words_match(wds, 1, "thy")) and parser.words_match(wds, 2, "mind") {
+        if parser::words_match(wds, 0, "open") && (parser::words_match(wds, 1, "your") || parser::words_match(wds, 1, "thy")) && parser::words_match(wds, 2, "mind") {
             let r1 = next_reg()
             let r2 = next_reg()
             let mut ir = "  " + r1 + " = call i32 @getchar()\n"
@@ -378,10 +329,8 @@ fn gen_sentence(wds) {
             return ir
         }
     }
-
-    // "listen to your/thy heart" -> input num
     if wds.len() >= 4 {
-        if parser.words_match(wds, 0, "listen") and parser.words_match(wds, 1, "to") and (parser.words_match(wds, 2, "your") or parser.words_match(wds, 2, "thy")) and parser.words_match(wds, 3, "heart") {
+        if parser::words_match(wds, 0, "listen") && parser::words_match(wds, 1, "to") && (parser::words_match(wds, 2, "your") || parser::words_match(wds, 2, "thy")) && parser::words_match(wds, 3, "heart") {
             let r1 = next_reg()
             let r2 = next_reg()
             let r3 = next_reg()
@@ -392,10 +341,8 @@ fn gen_sentence(wds) {
             return ir
         }
     }
-
-    // "remember" -> push
-    if parser.words_match(wds, 0, "remember") {
-        let wi = Vec[1]
+    if parser::words_match(wds, 0, "remember") {
+        let mut wi = vec![1]
         let val = gen_value(wds, wi)
         let sp = next_reg()
         let ptr = next_reg()
@@ -409,9 +356,7 @@ fn gen_sentence(wds) {
         ir = ir + "  store i64 " + sp_new + ", i64* @" + addr + "_sp\n"
         return ir
     }
-
-    // "recall" -> pop with bounds check if sp==0 use index 0 and don't decrement
-    if parser.words_match(wds, 0, "recall") {
+    if parser::words_match(wds, 0, "recall") {
         let sp = next_reg()
         let sp_clamped = next_reg()
         let sp_new = next_reg()
@@ -421,7 +366,6 @@ fn gen_sentence(wds) {
         let zero = next_reg()
 
         let mut ir = "  " + sp + " = load i64, i64* @" + addr + "_sp\n"
-        // clamp sp to minimum 1 before subtracting otherwise good luck
         ir = ir + "  " + cmp_zero + " = icmp eq i64 " + sp + ", 0\n"
         ir = ir + "  " + zero + " = add i64 0, 1\n"
         ir = ir + "  " + sp_clamped + " = select i1 " + cmp_zero + ", i64 " + zero + ", i64 " + sp + "\n"
@@ -432,10 +376,8 @@ fn gen_sentence(wds) {
         ir = ir + "  store i64 " + val + ", i64* @" + addr + "\n"
         return ir
     }
-
-    // "let us" "we shall" "we must" is a goto
     if wds.len() >= 2 {
-        if parser.words_match2(wds, 0, "let", "us") or parser.words_match2(wds, 0, "we", "shall") or parser.words_match2(wds, 0, "we", "must") {
+        if parser::words_match2(wds, 0, "let", "us") || parser::words_match2(wds, 0, "we", "shall") || parser::words_match2(wds, 0, "we", "must") {
             let mut si = 2
             while si < wds.len() {
                 if wds[si] == "scene" {
@@ -445,8 +387,8 @@ fn gen_sentence(wds) {
                         roman = roman + wds[si]
                         si = si + 1
                     }
-                    let scene_num = parser.parse_roman(roman)
-                    let label = "act" + to_string(cur_act[0]) + "_scene" + to_string(scene_num)
+                    let scene_num = parser::parse_roman(roman)
+                    let label = "act" + to_string(cur_act) + "_scene" + to_string(scene_num)
                     return "  br label %" + label + "\n"
                 }
                 si = si + 1
@@ -454,25 +396,14 @@ fn gen_sentence(wds) {
             return ""
         }
     }
-
-    // QUESTIONS STUFF
-    // we just need to look for comparison patterns, like :
-    // "better"/"worse"
-    // "more [adj] than" (positive adj -> sgt, negative adj -> slt)
-    // "as [adj] as"equality
-    // "not" before the comparison keyword negate the result
-
-    // "art thou" pattern (question with addressee as subject)
-    let is_art_thou = wds.len() >= 2 and parser.words_match2(wds, 0, "art", "thou")
-    let is_am_i = wds.len() >= 2 and parser.words_match2(wds, 0, "am", "i")
-    let is_is_remainder = wds.len() >= 2 and parser.words_match2(wds, 0, "is", "the")
-
-    // "as [adj] as" equality pattern
+    let is_art_thou = wds.len() >= 2 && parser::words_match2(wds, 0, "art", "thou")
+    let is_am_i = wds.len() >= 2 && parser::words_match2(wds, 0, "am", "i")
+    let is_is_remainder = wds.len() >= 2 && parser::words_match2(wds, 0, "is", "the")
     let mut eq_qi = 0
     let mut found_eq = false
     let mut eq_after = 0
     while eq_qi + 2 < wds.len() {
-        if wds[eq_qi] == "as" and wds[eq_qi + 2] == "as" and words.is_adjective(wds[eq_qi + 1]) {
+        if wds[eq_qi] == "as" && wds[eq_qi + 2] == "as" && words::is_adjective(wds[eq_qi + 1]) {
             found_eq = true
             eq_after = eq_qi + 3
             break
@@ -481,16 +412,11 @@ fn gen_sentence(wds) {
     }
 
     if found_eq {
-        // LHS == RHS
-
-        // "am i as X as Y" → subject is speaker (i)
-        // "art thou as X as Y" → subject is addressee (thou)
-        // "is X as Y as Z" → subject is X
         let mut v1_ir = ""
         let mut v1_reg = ""
 
         if is_am_i {
-            let spk = capitalize(cur_speaker[0])
+            let spk = capitalize(cur_speaker)
             let r = next_reg()
             v1_ir = "  " + r + " = load i64, i64* @" + spk + "\n"
             v1_reg = r
@@ -500,14 +426,13 @@ fn gen_sentence(wds) {
             v1_ir = "  " + r + " = load i64, i64* @" + addr + "\n"
             v1_reg = r
         } else {
-            // parse subject from beginning of sentence
-            let wi1 = Vec[0]
+            let mut wi1 = vec![0]
             let v1 = gen_value(wds, wi1)
             v1_ir = v1[0]
             v1_reg = v1[1]
         }
 
-        let wi2 = Vec[eq_after]
+        let mut wi2 = vec![eq_after]
         let v2 = gen_value(wds, wi2)
         let cmp_reg = next_reg()
         let mut ir = v1_ir + v2[0]
@@ -540,9 +465,9 @@ fn gen_sentence(wds) {
             cmp_after = qi + 1
             break
         }
-        if wds[qi] == "more" and qi + 1 < wds.len() and words.is_adjective(wds[qi + 1]) {
+        if wds[qi] == "more" && qi + 1 < wds.len() && words::is_adjective(wds[qi + 1]) {
             found_cmp = true
-            if words.is_positive_adj(wds[qi + 1]) or words.is_neutral_adj(wds[qi + 1]) {
+            if words::is_positive_adj(wds[qi + 1]) || words::is_neutral_adj(wds[qi + 1]) {
                 cmp_op = "sgt"
             } else {
                 cmp_op = "slt"
@@ -553,7 +478,7 @@ fn gen_sentence(wds) {
         qi = qi + 1
     }
 
-    if has_not and found_cmp {
+    if has_not && found_cmp {
         if cmp_op == "sgt" {
             cmp_op = "sle"
         } else if cmp_op == "slt" {
@@ -562,15 +487,11 @@ fn gen_sentence(wds) {
     }
 
     if found_cmp {
-        // justt to determine the subject of the comparison
-        // "am i X than Y" → subject is speaker (i)
-        // "art thou X than Y" → subject is addressee (thou)
-        // "is X Y than Z" → subject is X
         let mut v1_ir = ""
         let mut v1_reg = ""
 
         if is_am_i {
-            let spk = capitalize(cur_speaker[0])
+            let spk = capitalize(cur_speaker)
             let r = next_reg()
             v1_ir = "  " + r + " = load i64, i64* @" + spk + "\n"
             v1_reg = r
@@ -580,15 +501,15 @@ fn gen_sentence(wds) {
             v1_ir = "  " + r + " = load i64, i64* @" + addr + "\n"
             v1_reg = r
         } else {
-            let wi1 = Vec[0]
+            let mut wi1 = vec![0]
             let v1 = gen_value(wds, wi1)
             v1_ir = v1[0]
             v1_reg = v1[1]
         }
 
         let mut ti = cmp_after
-        if ti < wds.len() and wds[ti] == "than" { ti = ti + 1 }
-        let wi2 = Vec[ti]
+        if ti < wds.len() && wds[ti] == "than" { ti = ti + 1 }
+        let mut wi2 = vec![ti]
         let v2 = gen_value(wds, wi2)
         let cmp_reg = next_reg()
         let mut ir = v1_ir + v2[0]
@@ -596,11 +517,8 @@ fn gen_sentence(wds) {
         ir = ir + "  store i1 " + cmp_reg + ", i1* @global_bool\n"
         return ir
     }
-
-    // "if so" conditional
-    if wds.len() >= 2 and parser.words_match2(wds, 0, "if", "so") {
-        let inner_wds = Vec["_"]
-        inner_wds.pop()
+    if wds.len() >= 2 && parser::words_match2(wds, 0, "if", "so") {
+        let mut inner_wds: Vec<string> = vec![]
         let mut iw = 2
         while iw < wds.len() {
             inner_wds.push(wds[iw])
@@ -615,18 +533,15 @@ fn gen_sentence(wds) {
             ir = ir + "  br i1 " + bool_reg + ", label %" + then_lbl + ", label %" + end_lbl + "\n"
             ir = ir + then_lbl + ":\n"
             ir = ir + inner_ir
-            if not contains(inner_ir, "br label %") {
+            if ! contains(inner_ir, "br label %") {
                 ir = ir + "  br label %" + end_lbl + "\n"
             }
             ir = ir + end_lbl + ":\n"
             return ir
         }
     }
-
-    // "if not" conditional but negated
-    if wds.len() >= 2 and parser.words_match2(wds, 0, "if", "not") {
-        let inner_wds = Vec["_"]
-        inner_wds.pop()
+    if wds.len() >= 2 && parser::words_match2(wds, 0, "if", "not") {
+        let mut inner_wds: Vec<string> = vec![]
         let mut iw = 2
         while iw < wds.len() {
             inner_wds.push(wds[iw])
@@ -641,7 +556,7 @@ fn gen_sentence(wds) {
             ir = ir + "  br i1 " + bool_reg + ", label %" + end_lbl + ", label %" + then_lbl + "\n"
             ir = ir + then_lbl + ":\n"
             ir = ir + inner_ir
-            if not contains(inner_ir, "br label %") {
+            if ! contains(inner_ir, "br label %") {
                 ir = ir + "  br label %" + end_lbl + "\n"
             }
             ir = ir + end_lbl + ":\n"
@@ -652,13 +567,12 @@ fn gen_sentence(wds) {
     return ""
 }
 
-fn scene_label(act_num, scene_num) {
+fn scene_label(act_num: int, scene_num: int) -> string {
     return "act" + to_string(act_num) + "_scene" + to_string(scene_num)
 }
 
-
-fn gen_preamble(char_names) {
-    let mut ir = "; SPL -> LLVM IR (compiled by Aelys SPL compiler)\n\n"
+fn gen_preamble(char_names: Vec<string>) -> string {
+    let mut ir = "; SPL -> LLVM IR (compiled by Elyra SPL compiler)\n\n"
 
     ir = ir + "; --- Character globals ---\n"
     let mut i = 0
@@ -705,56 +619,40 @@ fn gen_preamble(char_names) {
     return ir
 }
 
-
-// this is where tokens vec -> llvm ir basically the main entry point
-pub fn generate(tokens) {
-    // reset the state
-    ssa[0] = 0
-    lbl[0] = 0
+pub fn generate(tokens: Vec<Vec<string>>) -> string {
+    ssa = 0
+    lbl = 0
     stage_clear()
-    cur_speaker[0] = ""
-    cur_act[0] = 1
-    while char_names.len() > 0 { char_names.pop() }
+    cur_speaker = ""
+    cur_act = 1
+    char_names.clear()
 
-    let pos = Vec[0]
-
-    // first of all : parse title
-    if parser.tok_type(tokens, pos[0]) == "title" {
+    let mut pos = vec![0]
+    if parser::tok_type(tokens, pos[0]) == "title" {
         pos[0] = pos[0] + 1
     }
-
-    // then:  parse character declarations
-    while parser.tok_type(tokens, pos[0]) == "char_decl" {
-        char_names.push(parser.tok_val(tokens, pos[0]))
+    while parser::tok_type(tokens, pos[0]) == "char_decl" {
+        char_names.push(parser::tok_val(tokens, pos[0]))
         pos[0] = pos[0] + 1
     }
-
-    // look scene structure collect acT/scene numbers
-    let scene_info = Vec["_"]
-    scene_info.pop()
+    let mut scene_info: Vec<string> = vec![]
     let mut scan_pos = pos[0]
     let mut scan_act = 1
     while scan_pos < tokens.len() {
-        let st = parser.tok_type(tokens, scan_pos)
+        let st = parser::tok_type(tokens, scan_pos)
         if st == "act" {
-            scan_act = parse_int(parser.tok_val(tokens, scan_pos))
+            scan_act = parse_int(parser::tok_val(tokens, scan_pos))
         }
         if st == "scene" {
-            let sn = parse_int(parser.tok_val(tokens, scan_pos))
+            let sn = parse_int(parser::tok_val(tokens, scan_pos))
             scene_info.push(to_string(scan_act) + ":" + to_string(sn))
         }
         scan_pos = scan_pos + 1
     }
-
-    // preamble
     let mut ir = gen_preamble(char_names)
-
-    // the main function
     ir = ir + "; --- Main ---\n"
     ir = ir + "define i32 @main() {{\n"
     ir = ir + "entry:\n"
-
-    // branch to first scene
     if scene_info.len() > 0 {
         let first = scene_info[0]
         let colon = find(first, ":")
@@ -771,15 +669,15 @@ pub fn generate(tokens) {
     let mut need_scene_branch = false
 
     while pos[0] < tokens.len() {
-        let tt = parser.tok_type(tokens, pos[0])
+        let tt = parser::tok_type(tokens, pos[0])
 
         if tt == "eof" {
             break
         }
 
         if tt == "act" {
-            current_act_num = parse_int(parser.tok_val(tokens, pos[0]))
-            cur_act[0] = current_act_num
+            current_act_num = parse_int(parser::tok_val(tokens, pos[0]))
+            cur_act = current_act_num
             ir = ir + "; === Act " + to_string(current_act_num) + " ===\n"
             pos[0] = pos[0] + 1
             continue
@@ -787,10 +685,10 @@ pub fn generate(tokens) {
 
         if tt == "scene" {
             if need_scene_branch {
-                ir = ir + "  br label %" + scene_label(current_act_num, parse_int(parser.tok_val(tokens, pos[0]))) + "\n\n"
+                ir = ir + "  br label %" + scene_label(current_act_num, parse_int(parser::tok_val(tokens, pos[0]))) + "\n\n"
             }
 
-            current_scene_num = parse_int(parser.tok_val(tokens, pos[0]))
+            current_scene_num = parse_int(parser::tok_val(tokens, pos[0]))
             ir = ir + scene_label(current_act_num, current_scene_num) + ":\n"
             scene_idx = scene_idx + 1
             need_scene_branch = true
@@ -799,9 +697,9 @@ pub fn generate(tokens) {
         }
 
         if tt == "enter" {
-            let names_str = parser.tok_val(tokens, pos[0])
+            let names_str = parser::tok_val(tokens, pos[0])
             let cleaned = replace(names_str, " and ", ",")
-            let parts = parser.split_to_vec(cleaned, ",")
+            let parts = parser::split_to_vec(cleaned, ",")
             let mut ni = 0
             while ni < parts.len() {
                 let name = trim(parts[ni])
@@ -816,7 +714,7 @@ pub fn generate(tokens) {
         }
 
         if tt == "exit" {
-            let name = trim(parser.tok_val(tokens, pos[0]))
+            let name = trim(parser::tok_val(tokens, pos[0]))
             stage_exit(name)
             ir = ir + "  ; exit " + name + "\n"
             pos[0] = pos[0] + 1
@@ -824,12 +722,12 @@ pub fn generate(tokens) {
         }
 
         if tt == "exeunt" {
-            let names_str = parser.tok_val(tokens, pos[0])
+            let names_str = parser::tok_val(tokens, pos[0])
             if len(trim(names_str)) == 0 {
                 stage_clear()
             } else {
                 let cleaned = replace(names_str, " and ", ",")
-                let parts = parser.split_to_vec(cleaned, ",")
+                let parts = parser::split_to_vec(cleaned, ",")
                 let mut ni = 0
                 while ni < parts.len() {
                     let name = trim(parts[ni])
@@ -845,23 +743,21 @@ pub fn generate(tokens) {
         }
 
         if tt == "speaker" {
-            let speaker = parser.tok_val(tokens, pos[0])
-            cur_speaker[0] = speaker
+            let speaker = parser::tok_val(tokens, pos[0])
+            cur_speaker = speaker
             ir = ir + "  ; " + speaker + " speaks\n"
             pos[0] = pos[0] + 1
-
-            // process dialogue sentences
             while pos[0] < tokens.len() {
-                let st = parser.tok_type(tokens, pos[0])
-                if st == "act" or st == "scene" or st == "enter" or st == "exit" or st == "exeunt" or st == "speaker" or st == "eof" {
+                let st = parser::tok_type(tokens, pos[0])
+                if st == "act" || st == "scene" || st == "enter" || st == "exit" || st == "exeunt" || st == "speaker" || st == "eof" {
                     break
                 }
-                if st == "word" or st == "comma" {
-                    let sentence_words = parser.collect_sentence_words(tokens, pos)
+                if st == "word" || st == "comma" {
+                    let sentence_words = parser::collect_sentence_words(tokens, pos)
                     if sentence_words.len() > 0 {
                         let sent_ir = gen_sentence(sentence_words)
                         ir = ir + sent_ir
-                        if contains(sent_ir, "br label %act") and not contains(sent_ir, "if_then") {
+                        if contains(sent_ir, "br label %act") && ! contains(sent_ir, "if_then") {
                             need_scene_branch = false
                         }
                     }
@@ -885,3 +781,6 @@ pub fn generate(tokens) {
 
     return ir
 } // my god.
+
+fn to_string(value: int) -> string { value.to_string() }
+fn parse_int(value: string) -> int { value.to_int().unwrap() }
